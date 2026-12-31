@@ -10,6 +10,16 @@
 #include <string.h>
 #include <sys/socket.h>
 
+#define BEDROCK_DEFAULT_SNAPLEN     65535
+#define BEDROCK_DEFAULT_PROMISCUOUS 1
+#define BEDROCK_DEFAULT_TIMEOUT_MS  1000
+
+struct bedrock_session {
+    pcap_t *handle;
+    char *iface_name;
+    int datalink;
+};
+
 static void write_err(char *errbuf, size_t errbuf_size, const char *msg) {
     if (errbuf == NULL || errbuf_size == 0) {
         return;
@@ -107,6 +117,8 @@ const char *bedrock_strerror(bedrock_status_t status) {
             return "libpcap error";
         case BEDROCK_ERR_NOT_FOUND:
             return "resource not found";
+        case BEDROCK_ERR_PERMISSION:
+            return "permission denied";
         default:
             return "unknown error";
     }
@@ -207,4 +219,122 @@ void bedrock_free_interfaces(bedrock_iface_list_t *list) {
     free(list->items);
     list->items = NULL;
     list->count = 0;
+}
+
+bedrock_config_t bedrock_config_default(void) {
+    bedrock_config_t cfg;
+    cfg.snaplen = BEDROCK_DEFAULT_SNAPLEN;
+    cfg.promiscuous = BEDROCK_DEFAULT_PROMISCUOUS;
+    cfg.timeout_ms = BEDROCK_DEFAULT_TIMEOUT_MS;
+    return cfg;
+}
+
+static bedrock_status_t map_activate_error(int rc) {
+    switch (rc) {
+        case PCAP_ERROR_NO_SUCH_DEVICE:
+            return BEDROCK_ERR_NOT_FOUND;
+        case PCAP_ERROR_PERM_DENIED:
+            return BEDROCK_ERR_PERMISSION;
+        default:
+            return BEDROCK_ERR_PCAP;
+    }
+}
+
+bedrock_status_t bedrock_open(const char *iface_name,
+                              const bedrock_config_t *config,
+                              bedrock_session_t **out_session,
+                              char *errbuf,
+                              size_t errbuf_size) {
+    if (out_session == NULL) {
+        write_err(errbuf, errbuf_size, "out_session must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    *out_session = NULL;
+
+    if (iface_name == NULL || iface_name[0] == '\0') {
+        write_err(errbuf, errbuf_size, "iface_name must not be empty");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    bedrock_config_t cfg = (config != NULL) ? *config : bedrock_config_default();
+    if (cfg.snaplen <= 0) {
+        write_err(errbuf, errbuf_size, "snaplen must be positive");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    if (cfg.timeout_ms < 0) {
+        write_err(errbuf, errbuf_size, "timeout_ms must be non-negative");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    bedrock_session_t *session = calloc(1, sizeof(*session));
+    if (session == NULL) {
+        write_err(errbuf, errbuf_size, "failed to allocate capture session");
+        return BEDROCK_ERR_NOMEM;
+    }
+
+    session->iface_name = dup_string(iface_name);
+    if (session->iface_name == NULL) {
+        free(session);
+        write_err(errbuf, errbuf_size, "failed to copy interface name");
+        return BEDROCK_ERR_NOMEM;
+    }
+
+    char pcap_errbuf[PCAP_ERRBUF_SIZE];
+    pcap_t *handle = pcap_create(iface_name, pcap_errbuf);
+    if (handle == NULL) {
+        write_err(errbuf, errbuf_size, pcap_errbuf);
+        free(session->iface_name);
+        free(session);
+        return BEDROCK_ERR_PCAP;
+    }
+
+    if (pcap_set_snaplen(handle, cfg.snaplen) != 0 ||
+        pcap_set_promisc(handle, cfg.promiscuous != 0) != 0 ||
+        pcap_set_timeout(handle, cfg.timeout_ms) != 0) {
+        write_err(errbuf, errbuf_size, pcap_geterr(handle));
+        pcap_close(handle);
+        free(session->iface_name);
+        free(session);
+        return BEDROCK_ERR_PCAP;
+    }
+
+    int rc = pcap_activate(handle);
+    if (rc < 0) {
+        write_err(errbuf, errbuf_size, pcap_statustostr(rc));
+        pcap_close(handle);
+        free(session->iface_name);
+        free(session);
+        return map_activate_error(rc);
+    }
+
+    session->handle = handle;
+    session->datalink = pcap_datalink(handle);
+    *out_session = session;
+    return BEDROCK_OK;
+}
+
+void bedrock_close(bedrock_session_t *session) {
+    if (session == NULL) {
+        return;
+    }
+    if (session->handle != NULL) {
+        pcap_close(session->handle);
+    }
+    free(session->iface_name);
+    free(session);
+}
+
+const char *bedrock_session_iface(const bedrock_session_t *session) {
+    if (session == NULL) {
+        return NULL;
+    }
+    return session->iface_name;
+}
+
+const char *bedrock_session_datalink_name(const bedrock_session_t *session) {
+    if (session == NULL) {
+        return NULL;
+    }
+    const char *name = pcap_datalink_val_to_name(session->datalink);
+    return (name != NULL) ? name : "unknown";
 }

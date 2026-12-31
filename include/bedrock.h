@@ -20,8 +20,25 @@ typedef enum bedrock_status {
     BEDROCK_ERR_INVALID_ARG = -1,
     BEDROCK_ERR_NOMEM = -2,
     BEDROCK_ERR_PCAP = -3,
-    BEDROCK_ERR_NOT_FOUND = -4
+    BEDROCK_ERR_NOT_FOUND = -4,
+    BEDROCK_ERR_PERMISSION = -5
 } bedrock_status_t;
+
+/**
+ * Opaque handle representing an open packet capture session.
+ * Create with bedrock_open() and release with bedrock_close().
+ */
+typedef struct bedrock_session bedrock_session_t;
+
+/**
+ * Configuration options for opening a live capture session.
+ * Start from bedrock_config_default() and override only what you need.
+ */
+typedef struct bedrock_config {
+    int snaplen;     /* Max bytes captured per packet (default: 65535) */
+    int promiscuous; /* Non-zero to enable promiscuous mode (default: 1) */
+    int timeout_ms;  /* Read timeout in milliseconds (default: 1000) */
+} bedrock_config_t;
 
 /**
  * Describes a single network interface discovered by libpcap.
@@ -68,6 +85,41 @@ bedrock_status_t bedrock_list_interfaces(bedrock_iface_list_t *out_list,
  * Safe to call on NULL or an already-freed list.
  */
 void bedrock_free_interfaces(bedrock_iface_list_t *list);
+
+/**
+ * Returns default live-capture configuration values.
+ */
+bedrock_config_t bedrock_config_default(void);
+
+/**
+ * Opens a live capture session on the named network interface.
+ *
+ * `config` is optional; pass NULL to use bedrock_config_default().
+ * On success, `*out_session` receives an owned handle that must later be
+ * released with bedrock_close(). On failure, `*out_session` is set to NULL.
+ */
+bedrock_status_t bedrock_open(const char *iface_name,
+                              const bedrock_config_t *config,
+                              bedrock_session_t **out_session,
+                              char *errbuf,
+                              size_t errbuf_size);
+
+/**
+ * Closes a capture session and releases all associated resources.
+ * Safe to call on NULL.
+ */
+void bedrock_close(bedrock_session_t *session);
+
+/**
+ * Returns the interface name bound to `session`, or NULL if `session` is NULL.
+ */
+const char *bedrock_session_iface(const bedrock_session_t *session);
+
+/**
+ * Returns the libpcap datalink name (e.g. "EN10MB") for `session`,
+ * or "unknown" if unavailable (or NULL if `session` is NULL).
+ */
+const char *bedrock_session_datalink_name(const bedrock_session_t *session);
 
 #ifdef __cplusplus
 }
