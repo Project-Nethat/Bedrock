@@ -3,12 +3,14 @@
 #include "bedrock.h"
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <pcap/pcap.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 
 #define BEDROCK_DEFAULT_SNAPLEN     65535
 #define BEDROCK_DEFAULT_PROMISCUOUS 1
@@ -19,6 +21,11 @@ struct bedrock_session {
     char *iface_name;
     char *active_filter;
     int datalink;
+    int is_offline;
+};
+
+struct bedrock_writer {
+    pcap_dumper_t *dumper;
 };
 
 static void write_err(char *errbuf, size_t errbuf_size, const char *msg) {
@@ -380,12 +387,14 @@ bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
         return BEDROCK_ERR_INVALID_ARG;
     }
 
-    /* Best-effort netmask lookup; interfaces like "any" may not have one. */
+    /* Best-effort netmask lookup for live captures; offline files don't need it. */
     bpf_u_int32 net = 0;
     bpf_u_int32 mask = PCAP_NETMASK_UNKNOWN;
-    char lookup_err[PCAP_ERRBUF_SIZE];
-    if (pcap_lookupnet(session->iface_name, &net, &mask, lookup_err) == -1) {
-        mask = PCAP_NETMASK_UNKNOWN;
+    if (!session->is_offline) {
+        char lookup_err[PCAP_ERRBUF_SIZE];
+        if (pcap_lookupnet(session->iface_name, &net, &mask, lookup_err) == -1) {
+            mask = PCAP_NETMASK_UNKNOWN;
+        }
     }
 
     /* Copy the new filter string first so failures leave active_filter intact. */
@@ -539,4 +548,134 @@ bedrock_status_t bedrock_next(bedrock_session_t *session,
 
     write_err(errbuf, errbuf_size, pcap_geterr(session->handle));
     return BEDROCK_ERR_PCAP;
+}
+
+bedrock_status_t bedrock_open_file(const char *path,
+                                   bedrock_session_t **out_session,
+                                   char *errbuf,
+                                   size_t errbuf_size) {
+    if (out_session == NULL) {
+        write_err(errbuf, errbuf_size, "out_session must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    *out_session = NULL;
+
+    if (path == NULL || path[0] == '\0') {
+        write_err(errbuf, errbuf_size, "path must not be empty");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    bedrock_session_t *session = calloc(1, sizeof(*session));
+    if (session == NULL) {
+        write_err(errbuf, errbuf_size, "failed to allocate capture session");
+        return BEDROCK_ERR_NOMEM;
+    }
+
+    session->iface_name = dup_string(path);
+    if (session->iface_name == NULL) {
+        free(session);
+        write_err(errbuf, errbuf_size, "failed to copy file path");
+        return BEDROCK_ERR_NOMEM;
+    }
+
+    errno = 0;
+    char pcap_errbuf[PCAP_ERRBUF_SIZE];
+    pcap_t *handle = pcap_open_offline(path, pcap_errbuf);
+    if (handle == NULL) {
+        int saved_errno = errno;
+        write_err(errbuf, errbuf_size, pcap_errbuf);
+        free(session->iface_name);
+        free(session);
+        if (saved_errno == ENOENT) {
+            return BEDROCK_ERR_NOT_FOUND;
+        }
+        if (saved_errno == EACCES || saved_errno == EPERM) {
+            return BEDROCK_ERR_PERMISSION;
+        }
+        return BEDROCK_ERR_PCAP;
+    }
+
+    session->handle = handle;
+    session->datalink = pcap_datalink(handle);
+    session->is_offline = 1;
+    *out_session = session;
+    return BEDROCK_OK;
+}
+
+bedrock_status_t bedrock_writer_open(bedrock_session_t *session,
+                                     const char *path,
+                                     bedrock_writer_t **out_writer,
+                                     char *errbuf,
+                                     size_t errbuf_size) {
+    if (out_writer == NULL) {
+        write_err(errbuf, errbuf_size, "out_writer must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    *out_writer = NULL;
+
+    if (session == NULL || session->handle == NULL) {
+        write_err(errbuf, errbuf_size, "session must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    if (path == NULL || path[0] == '\0') {
+        write_err(errbuf, errbuf_size, "path must not be empty");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    bedrock_writer_t *writer = calloc(1, sizeof(*writer));
+    if (writer == NULL) {
+        write_err(errbuf, errbuf_size, "failed to allocate writer");
+        return BEDROCK_ERR_NOMEM;
+    }
+
+    pcap_dumper_t *dumper = pcap_dump_open(session->handle, path);
+    if (dumper == NULL) {
+        write_err(errbuf, errbuf_size, pcap_geterr(session->handle));
+        free(writer);
+        return BEDROCK_ERR_PCAP;
+    }
+
+    writer->dumper = dumper;
+    *out_writer = writer;
+    return BEDROCK_OK;
+}
+
+bedrock_status_t bedrock_writer_write(bedrock_writer_t *writer,
+                                      const bedrock_packet_t *packet,
+                                      char *errbuf,
+                                      size_t errbuf_size) {
+    if (writer == NULL || writer->dumper == NULL) {
+        write_err(errbuf, errbuf_size, "writer must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    if (packet == NULL || (packet->captured_len > 0 && packet->data == NULL)) {
+        write_err(errbuf, errbuf_size, "packet must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    struct pcap_pkthdr hdr;
+    hdr.ts.tv_sec = (time_t)(packet->timestamp_us / 1000000ULL);
+    hdr.ts.tv_usec = (suseconds_t)(packet->timestamp_us % 1000000ULL);
+    hdr.caplen = packet->captured_len;
+    hdr.len = packet->wire_len;
+
+    pcap_dump((u_char *)writer->dumper, &hdr, packet->data);
+
+    FILE *fp = pcap_dump_file(writer->dumper);
+    if (fp != NULL && ferror(fp)) {
+        write_err(errbuf, errbuf_size, "failed to write packet to file");
+        return BEDROCK_ERR_PCAP;
+    }
+
+    return BEDROCK_OK;
+}
+
+void bedrock_writer_close(bedrock_writer_t *writer) {
+    if (writer == NULL) {
+        return;
+    }
+    if (writer->dumper != NULL) {
+        pcap_dump_close(writer->dumper);
+    }
+    free(writer);
 }

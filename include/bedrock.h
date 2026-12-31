@@ -35,6 +35,12 @@ typedef enum bedrock_status {
 typedef struct bedrock_session bedrock_session_t;
 
 /**
+ * Opaque handle for writing captured packets to a .pcap file.
+ * Create with bedrock_writer_open() and release with bedrock_writer_close().
+ */
+typedef struct bedrock_writer bedrock_writer_t;
+
+/**
  * Configuration options for opening a live capture session.
  * Start from bedrock_config_default() and override only what you need.
  */
@@ -206,6 +212,40 @@ bedrock_status_t bedrock_next(bedrock_session_t *session,
                               bedrock_packet_t *out_packet,
                               char *errbuf,
                               size_t errbuf_size);
+
+/**
+ * Opens an existing .pcap file as a capture session.
+ *
+ * The returned handle works identically with bedrock_set_filter(),
+ * bedrock_capture(), bedrock_next(), bedrock_stop(), and bedrock_close().
+ */
+bedrock_status_t bedrock_open_file(const char *path,
+                                   bedrock_session_t **out_session,
+                                   char *errbuf,
+                                   size_t errbuf_size);
+
+/**
+ * Opens a .pcap writer bound to the datalink type and snaplen of `session`.
+ * Always release with bedrock_writer_close() to flush and close the file.
+ */
+bedrock_status_t bedrock_writer_open(bedrock_session_t *session,
+                                     const char *path,
+                                     bedrock_writer_t **out_writer,
+                                     char *errbuf,
+                                     size_t errbuf_size);
+
+/**
+ * Appends a single packet to an open .pcap writer.
+ */
+bedrock_status_t bedrock_writer_write(bedrock_writer_t *writer,
+                                      const bedrock_packet_t *packet,
+                                      char *errbuf,
+                                      size_t errbuf_size);
+
+/**
+ * Flushes and closes a .pcap writer. Safe to call on NULL.
+ */
+void bedrock_writer_close(bedrock_writer_t *writer);
 
 #ifdef __cplusplus
 }
