@@ -108,6 +108,10 @@ static bedrock_status_t collect_addresses(const pcap_addr_t *addr_list,
 
 const char *bedrock_strerror(bedrock_status_t status) {
     switch (status) {
+        case BEDROCK_EOF:
+            return "end of stream";
+        case BEDROCK_TIMEOUT:
+            return "timeout";
         case BEDROCK_OK:
             return "ok";
         case BEDROCK_ERR_INVALID_ARG:
@@ -438,4 +442,101 @@ bedrock_status_t bedrock_validate_filter(const char *filter_expr,
 
     pcap_close(dead);
     return st;
+}
+
+typedef struct capture_ctx {
+    bedrock_packet_cb callback;
+    void *user_data;
+} capture_ctx_t;
+
+static void fill_packet(const struct pcap_pkthdr *hdr,
+                        const u_char *bytes,
+                        bedrock_packet_t *out) {
+    out->timestamp_us = (uint64_t)hdr->ts.tv_sec * 1000000ULL +
+                        (uint64_t)hdr->ts.tv_usec;
+    out->captured_len = (uint32_t)hdr->caplen;
+    out->wire_len = (uint32_t)hdr->len;
+    out->data = (const uint8_t *)bytes;
+}
+
+static void pcap_dispatch_adapter(u_char *user,
+                                  const struct pcap_pkthdr *hdr,
+                                  const u_char *bytes) {
+    capture_ctx_t *ctx = (capture_ctx_t *)user;
+    bedrock_packet_t pkt;
+    fill_packet(hdr, bytes, &pkt);
+    ctx->callback(&pkt, ctx->user_data);
+}
+
+bedrock_status_t bedrock_capture(bedrock_session_t *session,
+                                 int max_packets,
+                                 bedrock_packet_cb callback,
+                                 void *user_data,
+                                 char *errbuf,
+                                 size_t errbuf_size) {
+    if (session == NULL || session->handle == NULL) {
+        write_err(errbuf, errbuf_size, "session must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    if (callback == NULL) {
+        write_err(errbuf, errbuf_size, "callback must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    capture_ctx_t ctx;
+    ctx.callback = callback;
+    ctx.user_data = user_data;
+
+    int count = (max_packets <= 0) ? 0 : max_packets;
+    int rc = pcap_loop(session->handle, count, pcap_dispatch_adapter, (u_char *)&ctx);
+    if (rc == 0 || rc == PCAP_ERROR_BREAK) {
+        return BEDROCK_OK;
+    }
+
+    write_err(errbuf, errbuf_size, pcap_geterr(session->handle));
+    return BEDROCK_ERR_PCAP;
+}
+
+void bedrock_stop(bedrock_session_t *session) {
+    if (session == NULL || session->handle == NULL) {
+        return;
+    }
+    pcap_breakloop(session->handle);
+}
+
+bedrock_status_t bedrock_next(bedrock_session_t *session,
+                              bedrock_packet_t *out_packet,
+                              char *errbuf,
+                              size_t errbuf_size) {
+    if (session == NULL || session->handle == NULL) {
+        write_err(errbuf, errbuf_size, "session must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    if (out_packet == NULL) {
+        write_err(errbuf, errbuf_size, "out_packet must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    out_packet->timestamp_us = 0;
+    out_packet->captured_len = 0;
+    out_packet->wire_len = 0;
+    out_packet->data = NULL;
+
+    struct pcap_pkthdr *hdr = NULL;
+    const u_char *bytes = NULL;
+    int rc = pcap_next_ex(session->handle, &hdr, &bytes);
+
+    if (rc == 1) {
+        fill_packet(hdr, bytes, out_packet);
+        return BEDROCK_OK;
+    }
+    if (rc == 0) {
+        return BEDROCK_TIMEOUT;
+    }
+    if (rc == PCAP_ERROR_BREAK) {
+        return BEDROCK_EOF;
+    }
+
+    write_err(errbuf, errbuf_size, pcap_geterr(session->handle));
+    return BEDROCK_ERR_PCAP;
 }

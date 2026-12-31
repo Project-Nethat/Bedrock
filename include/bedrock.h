@@ -2,6 +2,7 @@
 #define BEDROCK_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,6 +17,8 @@ extern "C" {
  * Return codes used across the Bedrock public API.
  */
 typedef enum bedrock_status {
+    BEDROCK_EOF = 2,
+    BEDROCK_TIMEOUT = 1,
     BEDROCK_OK = 0,
     BEDROCK_ERR_INVALID_ARG = -1,
     BEDROCK_ERR_NOMEM = -2,
@@ -40,6 +43,24 @@ typedef struct bedrock_config {
     int promiscuous; /* Non-zero to enable promiscuous mode (default: 1) */
     int timeout_ms;  /* Read timeout in milliseconds (default: 1000) */
 } bedrock_config_t;
+
+/**
+ * Metadata and borrowed raw bytes for a single captured packet.
+ *
+ * `data` is only valid for the duration of the callback (in bedrock_capture)
+ * or until the next read/close call (in bedrock_next). Copy it if needed later.
+ */
+typedef struct bedrock_packet {
+    uint64_t timestamp_us; /* Capture timestamp in microseconds since Unix epoch */
+    uint32_t captured_len; /* Number of bytes available in `data` */
+    uint32_t wire_len;     /* Original packet size on the wire */
+    const uint8_t *data;   /* Borrowed pointer to raw packet bytes */
+} bedrock_packet_t;
+
+/**
+ * Callback invoked for each packet received by bedrock_capture().
+ */
+typedef void (*bedrock_packet_cb)(const bedrock_packet_t *packet, void *user_data);
 
 /**
  * Describes a single network interface discovered by libpcap.
@@ -150,6 +171,41 @@ bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
 bedrock_status_t bedrock_validate_filter(const char *filter_expr,
                                          char *errbuf,
                                          size_t errbuf_size);
+
+/**
+ * Starts a blocking packet capture loop on `session`, invoking `callback`
+ * for each matching packet.
+ *
+ * Pass `max_packets <= 0` to capture continuously until bedrock_stop() is
+ * called. Returns BEDROCK_OK when `max_packets` is reached or when stopped
+ * gracefully via bedrock_stop().
+ */
+bedrock_status_t bedrock_capture(bedrock_session_t *session,
+                                 int max_packets,
+                                 bedrock_packet_cb callback,
+                                 void *user_data,
+                                 char *errbuf,
+                                 size_t errbuf_size);
+
+/**
+ * Signals an active bedrock_capture() loop (or bedrock_next()) to stop.
+ * Safe to call from a signal handler or another thread, and safe on NULL.
+ */
+void bedrock_stop(bedrock_session_t *session);
+
+/**
+ * Pulls a single packet from `session`.
+ *
+ * Returns:
+ *   - BEDROCK_OK      when a packet is written to `out_packet`
+ *   - BEDROCK_TIMEOUT when the configured timeout expired with no packet
+ *   - BEDROCK_EOF     when stopped via bedrock_stop() or end-of-file is reached
+ *   - negative code   on error (details in `errbuf`)
+ */
+bedrock_status_t bedrock_next(bedrock_session_t *session,
+                              bedrock_packet_t *out_packet,
+                              char *errbuf,
+                              size_t errbuf_size);
 
 #ifdef __cplusplus
 }
