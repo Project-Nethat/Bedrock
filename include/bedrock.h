@@ -21,7 +21,8 @@ typedef enum bedrock_status {
     BEDROCK_ERR_NOMEM = -2,
     BEDROCK_ERR_PCAP = -3,
     BEDROCK_ERR_NOT_FOUND = -4,
-    BEDROCK_ERR_PERMISSION = -5
+    BEDROCK_ERR_PERMISSION = -5,
+    BEDROCK_ERR_FILTER = -6
 } bedrock_status_t;
 
 /**
@@ -120,6 +121,35 @@ const char *bedrock_session_iface(const bedrock_session_t *session);
  * or "unknown" if unavailable (or NULL if `session` is NULL).
  */
 const char *bedrock_session_datalink_name(const bedrock_session_t *session);
+
+/**
+ * Returns the currently active BPF filter string on `session`,
+ * or NULL if no filter is set (or if `session` is NULL).
+ */
+const char *bedrock_session_filter(const bedrock_session_t *session);
+
+/**
+ * Compiles and applies a BPF filter expression (e.g. "tcp port 80") to an
+ * open capture session.
+ *
+ * Pass "" (empty string) to clear the active filter and match all packets.
+ * On failure, the previously active filter (if any) remains unchanged and
+ * `errbuf` receives the libpcap syntax/error description.
+ */
+bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
+                                    const char *filter_expr,
+                                    char *errbuf,
+                                    size_t errbuf_size);
+
+/**
+ * Validates BPF filter syntax without requiring an open capture session or
+ * root privileges (uses an Ethernet/EN10MB dummy handle internally).
+ *
+ * Returns BEDROCK_OK if valid, or BEDROCK_ERR_FILTER with details in `errbuf`.
+ */
+bedrock_status_t bedrock_validate_filter(const char *filter_expr,
+                                         char *errbuf,
+                                         size_t errbuf_size);
 
 #ifdef __cplusplus
 }

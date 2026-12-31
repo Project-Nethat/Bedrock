@@ -17,6 +17,7 @@
 struct bedrock_session {
     pcap_t *handle;
     char *iface_name;
+    char *active_filter;
     int datalink;
 };
 
@@ -119,6 +120,8 @@ const char *bedrock_strerror(bedrock_status_t status) {
             return "resource not found";
         case BEDROCK_ERR_PERMISSION:
             return "permission denied";
+        case BEDROCK_ERR_FILTER:
+            return "invalid filter expression";
         default:
             return "unknown error";
     }
@@ -320,6 +323,7 @@ void bedrock_close(bedrock_session_t *session) {
     if (session->handle != NULL) {
         pcap_close(session->handle);
     }
+    free(session->active_filter);
     free(session->iface_name);
     free(session);
 }
@@ -337,4 +341,101 @@ const char *bedrock_session_datalink_name(const bedrock_session_t *session) {
     }
     const char *name = pcap_datalink_val_to_name(session->datalink);
     return (name != NULL) ? name : "unknown";
+}
+
+const char *bedrock_session_filter(const bedrock_session_t *session) {
+    if (session == NULL) {
+        return NULL;
+    }
+    return session->active_filter;
+}
+
+static bedrock_status_t compile_bpf(pcap_t *handle,
+                                    const char *filter_expr,
+                                    bpf_u_int32 netmask,
+                                    struct bpf_program *out_prog,
+                                    char *errbuf,
+                                    size_t errbuf_size) {
+    if (pcap_compile(handle, out_prog, filter_expr, 1, netmask) == -1) {
+        write_err(errbuf, errbuf_size, pcap_geterr(handle));
+        return BEDROCK_ERR_FILTER;
+    }
+    return BEDROCK_OK;
+}
+
+bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
+                                    const char *filter_expr,
+                                    char *errbuf,
+                                    size_t errbuf_size) {
+    if (session == NULL || session->handle == NULL) {
+        write_err(errbuf, errbuf_size, "session must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+    if (filter_expr == NULL) {
+        write_err(errbuf, errbuf_size, "filter_expr must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    /* Best-effort netmask lookup; interfaces like "any" may not have one. */
+    bpf_u_int32 net = 0;
+    bpf_u_int32 mask = PCAP_NETMASK_UNKNOWN;
+    char lookup_err[PCAP_ERRBUF_SIZE];
+    if (pcap_lookupnet(session->iface_name, &net, &mask, lookup_err) == -1) {
+        mask = PCAP_NETMASK_UNKNOWN;
+    }
+
+    /* Copy the new filter string first so failures leave active_filter intact. */
+    char *new_filter = NULL;
+    if (filter_expr[0] != '\0') {
+        new_filter = dup_string(filter_expr);
+        if (new_filter == NULL) {
+            write_err(errbuf, errbuf_size, "failed to copy filter expression");
+            return BEDROCK_ERR_NOMEM;
+        }
+    }
+
+    struct bpf_program prog;
+    bedrock_status_t st = compile_bpf(session->handle, filter_expr, mask,
+                                      &prog, errbuf, errbuf_size);
+    if (st != BEDROCK_OK) {
+        free(new_filter);
+        return st;
+    }
+
+    if (pcap_setfilter(session->handle, &prog) == -1) {
+        write_err(errbuf, errbuf_size, pcap_geterr(session->handle));
+        pcap_freecode(&prog);
+        free(new_filter);
+        return BEDROCK_ERR_FILTER;
+    }
+
+    pcap_freecode(&prog);
+    free(session->active_filter);
+    session->active_filter = new_filter;
+    return BEDROCK_OK;
+}
+
+bedrock_status_t bedrock_validate_filter(const char *filter_expr,
+                                         char *errbuf,
+                                         size_t errbuf_size) {
+    if (filter_expr == NULL) {
+        write_err(errbuf, errbuf_size, "filter_expr must not be NULL");
+        return BEDROCK_ERR_INVALID_ARG;
+    }
+
+    pcap_t *dead = pcap_open_dead(DLT_EN10MB, BEDROCK_DEFAULT_SNAPLEN);
+    if (dead == NULL) {
+        write_err(errbuf, errbuf_size, "failed to create dummy pcap handle");
+        return BEDROCK_ERR_PCAP;
+    }
+
+    struct bpf_program prog;
+    bedrock_status_t st = compile_bpf(dead, filter_expr, PCAP_NETMASK_UNKNOWN,
+                                      &prog, errbuf, errbuf_size);
+    if (st == BEDROCK_OK) {
+        pcap_freecode(&prog);
+    }
+
+    pcap_close(dead);
+    return st;
 }
