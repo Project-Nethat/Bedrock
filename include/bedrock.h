@@ -247,6 +247,20 @@ bedrock_status_t bedrock_writer_write(bedrock_writer_t *writer,
  */
 void bedrock_writer_close(bedrock_writer_t *writer);
 
+/**
+ * Injects (transmits) a raw link-layer frame onto a live capture session
+ * using libpcap's pcap_inject().
+ *
+ * Returns BEDROCK_OK on success (when all `len` bytes are transmitted),
+ * BEDROCK_ERR_INVALID_ARG for NULL/empty inputs or offline .pcap sessions,
+ * or BEDROCK_ERR_PCAP if the underlying OS rejects the transmission.
+ */
+bedrock_status_t bedrock_send(bedrock_session_t *session,
+                              const uint8_t *data,
+                              size_t len,
+                              char *errbuf,
+                              size_t errbuf_size);
+
 #ifdef __cplusplus
 }
 #endif

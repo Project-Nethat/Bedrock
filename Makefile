@@ -35,6 +35,7 @@ SRCS := src/internal/error.c \
         src/capture/packet.c \
         src/capture/loop.c \
         src/capture/next.c \
+        src/capture/send.c \
         src/writer/open.c \
         src/writer/write.c \
         src/writer/close.c
