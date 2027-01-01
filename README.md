@@ -67,6 +67,7 @@ gcc -std=c11 -Iinclude app.c build/libbedrock.a -lpcap -o app
 ## Documentation
 
 Full guides and API reference live in [`docs/`](docs/README.md):
-- [Architecture & Internals](docs/01-architecture.md)
-- [Complete API Reference](docs/02-api-reference.md)
-- [Building & Integrating](docs/03-building-and-integrating.md)
+- [01 — Architecture & Internals](docs/01-architecture.md)
+- [02 — Data Types, Structs & Constants](docs/02-data-types-and-constants.md)
+- [03 — Complete API Reference](docs/03-api-reference.md)
+- [04 — Building, Installing & Integrating](docs/04-building-and-integrating.md)
