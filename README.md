@@ -64,6 +64,10 @@ gcc -std=c11 -Iinclude app.c build/libbedrock.a -lpcap -o app
 
 > Live capture on Linux requires `sudo` or `CAP_NET_RAW`. Offline `.pcap` replay and `bedrock_validate_filter()` require no privileges.
 
+## Modular Design
+
+Bedrock is **strictly capture-only** and has zero dependency on any packet decoder (such as [Bedcode](https://github.com/psycatwrist/Bedcode)). To capture *and* decode packets in an application, link both libraries and connect them in a tiny third bridge module.
+
 ## Documentation
 
 Full guides and API reference live in [`docs/`](docs/README.md):
