@@ -1,0 +1,11 @@
+prefix=@PREFIX@
+libdir=@LIBDIR@
+includedir=@INCDIR@
+
+Name: bedrock
+Description: Lightweight modular C11 packet capture wrapper around libpcap
+Version: @VERSION@
+Requires.private: libpcap
+Libs: -L${libdir} -lbedrock
+Libs.private: -lpcap
+Cflags: -I${includedir}

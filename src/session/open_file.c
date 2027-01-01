@@ -3,6 +3,9 @@
 #include <errno.h>
 #include <stdlib.h>
 
+/* Opens a classic .pcap capture file as a Bedrock session. Because the same
+   struct bedrock_session is returned, filtering, capture(), next(), and close()
+   work identically for offline replays and live interfaces. */
 bedrock_status_t bedrock_open_file(const char *path,
                                    bedrock_session_t **out_session,
                                    char *errbuf,
@@ -24,6 +27,7 @@ bedrock_status_t bedrock_open_file(const char *path,
         return BEDROCK_ERR_NOMEM;
     }
 
+    /* Reuse iface_name to record the file path for bedrock_session_iface(). */
     session->iface_name = bedrock_dup_string(path);
     if (session->iface_name == NULL) {
         free(session);
@@ -31,6 +35,7 @@ bedrock_status_t bedrock_open_file(const char *path,
         return BEDROCK_ERR_NOMEM;
     }
 
+    /* Clear errno before pcap_open_offline so we can classify OS file errors accurately. */
     errno = 0;
     char pcap_errbuf[PCAP_ERRBUF_SIZE];
     pcap_t *handle = pcap_open_offline(path, pcap_errbuf);
@@ -50,7 +55,7 @@ bedrock_status_t bedrock_open_file(const char *path,
 
     session->handle = handle;
     session->datalink = pcap_datalink(handle);
-    session->is_offline = 1;
+    session->is_offline = 1; /* Tells filter/apply.c to skip pcap_lookupnet() */
     *out_session = session;
     return BEDROCK_OK;
 }

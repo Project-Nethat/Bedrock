@@ -2,6 +2,8 @@
 
 #include <stdlib.h>
 
+/* Opens a classic .pcap output file whose header (link type and snaplen)
+   matches the given session. Always pair with bedrock_writer_close(). */
 bedrock_status_t bedrock_writer_open(bedrock_session_t *session,
                                      const char *path,
                                      bedrock_writer_t **out_writer,
@@ -28,6 +30,7 @@ bedrock_status_t bedrock_writer_open(bedrock_session_t *session,
         return BEDROCK_ERR_NOMEM;
     }
 
+    /* pcap_dump_open() immediately writes the 24-byte global PCAP file header. */
     pcap_dumper_t *dumper = pcap_dump_open(session->handle, path);
     if (dumper == NULL) {
         bedrock_write_err(errbuf, errbuf_size, pcap_geterr(session->handle));

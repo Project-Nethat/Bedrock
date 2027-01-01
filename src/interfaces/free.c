@@ -2,6 +2,8 @@
 
 #include <stdlib.h>
 
+/* Releases every string, address array, and item slot owned by list, then
+   resets list to empty so double-freeing is a safe no-op. */
 void bedrock_free_interfaces(bedrock_iface_list_t *list) {
     if (list == NULL) {
         return;

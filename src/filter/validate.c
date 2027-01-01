@@ -1,5 +1,7 @@
 #include "bedrock_internal.h"
 
+/* Checks BPF filter syntax WITHOUT opening a real network interface or needing
+   root privileges (CAP_NET_RAW). Uses libpcap's dummy Ethernet handle. */
 bedrock_status_t bedrock_validate_filter(const char *filter_expr,
                                          char *errbuf,
                                          size_t errbuf_size) {
@@ -8,6 +10,7 @@ bedrock_status_t bedrock_validate_filter(const char *filter_expr,
         return BEDROCK_ERR_INVALID_ARG;
     }
 
+    /* Create an in-memory dummy handle purely to satisfy pcap_compile(). */
     pcap_t *dead = pcap_open_dead(DLT_EN10MB, BEDROCK_DEFAULT_SNAPLEN);
     if (dead == NULL) {
         bedrock_write_err(errbuf, errbuf_size, "failed to create dummy pcap handle");

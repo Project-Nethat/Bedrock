@@ -2,6 +2,8 @@
 
 #include <stdlib.h>
 
+/* Closes the underlying libpcap handle and frees all memory owned by session.
+   Safe to call on NULL to simplify caller cleanup paths. */
 void bedrock_close(bedrock_session_t *session) {
     if (session == NULL) {
         return;

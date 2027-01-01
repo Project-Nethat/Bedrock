@@ -2,6 +2,9 @@
 
 #include <stdlib.h>
 
+/* Compiles and attaches a BPF filter to an open session. Pass "" to clear
+   the active filter and accept all packets. On failure, any previously active
+   filter remains installed and unchanged. */
 bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
                                     const char *filter_expr,
                                     char *errbuf,
@@ -15,7 +18,8 @@ bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
         return BEDROCK_ERR_INVALID_ARG;
     }
 
-    /* Best-effort netmask lookup for live captures; offline files don't need it. */
+    /* Live interfaces may need a netmask for broadcast filters (e.g. "ip broadcast");
+       offline files and interfaces without IPv4 addresses safely use PCAP_NETMASK_UNKNOWN. */
     bpf_u_int32 net = 0;
     bpf_u_int32 mask = PCAP_NETMASK_UNKNOWN;
     if (!session->is_offline) {
@@ -25,7 +29,8 @@ bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
         }
     }
 
-    /* Copy the new filter string first so failures leave active_filter intact. */
+    /* Duplicate the new string BEFORE touching libpcap so OOM or compile errors
+       never corrupt session->active_filter. */
     char *new_filter = NULL;
     if (filter_expr[0] != '\0') {
         new_filter = bedrock_dup_string(filter_expr);
@@ -43,6 +48,7 @@ bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
         return st;
     }
 
+    /* Install the compiled BPF bytecode into the kernel/offline reader. */
     if (pcap_setfilter(session->handle, &prog) == -1) {
         bedrock_write_err(errbuf, errbuf_size, pcap_geterr(session->handle));
         pcap_freecode(&prog);
@@ -50,6 +56,7 @@ bedrock_status_t bedrock_set_filter(bedrock_session_t *session,
         return BEDROCK_ERR_FILTER;
     }
 
+    /* libpcap copies the program internally, so always free our temporary copy. */
     pcap_freecode(&prog);
     free(session->active_filter);
     session->active_filter = new_filter;
