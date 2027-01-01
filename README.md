@@ -8,8 +8,9 @@ A tiny, modular C11 packet capture library that wraps `libpcap` behind a clean, 
 - **Unified sessions:** Live interfaces and offline `.pcap` replays share the exact same `bedrock_session_t` handle.
 - **Safe BPF filtering:** Compile/apply filters atomically (failed typos never wipe your active filter) plus **root-free syntax validation**.
 - **Callback & pull capture:** Use `bedrock_capture()` (with thread/signal-safe `bedrock_stop()`) or step one packet at a time with `bedrock_next()`.
+- **Raw frame injection:** Transmit raw L2/Radiotap frames on live interfaces with `bedrock_send()`.
 - **`.pcap` writer:** Stream captured packets directly to disk with `bedrock_writer_*()`.
-- **Tiny single-responsibility layout:** 19 small `.c` files (9–130 lines each) across 6 focused folders.
+- **Tiny single-responsibility layout:** 20 small `.c` files across 6 focused folders.
 
 ## Requirements
 
