@@ -91,6 +91,8 @@ bedrock_status_t bedrock_open(const char *iface_name,
 
     session->handle = handle;
     session->datalink = pcap_datalink(handle); /* Cache link type (e.g. EN10MB, Radiotap) */
+    session->timeout_ms = cfg.timeout_ms;
+    atomic_init(&session->stop_requested, 0);
     *out_session = session;
     return BEDROCK_OK;
 }

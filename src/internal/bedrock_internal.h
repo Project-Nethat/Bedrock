@@ -10,6 +10,7 @@
 #include "bedrock.h"
 
 #include <pcap/pcap.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <sys/socket.h>
 
@@ -24,8 +25,10 @@ struct bedrock_session {
     pcap_t *handle;      /* Underlying libpcap live or offline handle */
     char *iface_name;    /* Heap-owned interface name or .pcap file path */
     char *active_filter; /* Heap-owned copy of active BPF filter (NULL = none) */
-    int datalink;        /* Cached libpcap link-layer type (e.g. DLT_EN10MB) */
-    int is_offline;      /* 1 when opened via bedrock_open_file(), 0 for live NIC */
+    int datalink;               /* Cached libpcap link-layer type (e.g. DLT_EN10MB) */
+    int is_offline;             /* 1 when opened via bedrock_open_file(), 0 for live NIC */
+    int timeout_ms;             /* Configured read timeout in milliseconds */
+    atomic_int stop_requested;  /* Set by bedrock_stop() to interrupt poll() in bedrock_next() */
 };
 
 /* Concrete definition of the opaque bedrock_writer_t handle. */

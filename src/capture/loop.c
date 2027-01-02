@@ -57,5 +57,6 @@ void bedrock_stop(bedrock_session_t *session) {
     if (session == NULL || session->handle == NULL) {
         return;
     }
+    atomic_store(&session->stop_requested, 1);
     pcap_breakloop(session->handle);
 }
