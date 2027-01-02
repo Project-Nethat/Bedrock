@@ -25,7 +25,8 @@ typedef enum bedrock_status {
     BEDROCK_ERR_PCAP = -3,
     BEDROCK_ERR_NOT_FOUND = -4,
     BEDROCK_ERR_PERMISSION = -5,
-    BEDROCK_ERR_FILTER = -6
+    BEDROCK_ERR_FILTER = -6,
+    BEDROCK_ERR_UNSUPPORTED = -7
 } bedrock_status_t;
 
 /**
@@ -260,6 +261,58 @@ bedrock_status_t bedrock_send(bedrock_session_t *session,
                               size_t len,
                               char *errbuf,
                               size_t errbuf_size);
+
+/**
+ * Describes a single OS radio kill-switch (rfkill) device.
+ */
+typedef struct bedrock_rfkill_device {
+    int id;             /* OS-assigned rfkill index (e.g. 0, 1, 2) */
+    char *name;         /* Device name (e.g. "phy0", "hci0", "asus-wlan") */
+    char *type;         /* Radio type (e.g. "wlan", "bluetooth", "wwan") */
+    int soft_blocked;   /* Non-zero if soft-blocked by software */
+    int hard_blocked;   /* Non-zero if hard-blocked by hardware switch */
+} bedrock_rfkill_device_t;
+
+/**
+ * Owned list of discovered radio kill-switch devices.
+ * Always release with bedrock_free_rfkill().
+ */
+typedef struct bedrock_rfkill_list {
+    bedrock_rfkill_device_t *items;
+    size_t count;
+} bedrock_rfkill_list_t;
+
+/**
+ * Lists OS radio kill-switch (rfkill) devices.
+ *
+ * On Linux, reads `/sys/class/rfkill`. On platforms without a kernel rfkill
+ * subsystem (such as Windows or macOS), returns BEDROCK_ERR_UNSUPPORTED and
+ * leaves `out_list` empty.
+ */
+bedrock_status_t bedrock_list_rfkill(bedrock_rfkill_list_t *out_list,
+                                     char *errbuf,
+                                     size_t errbuf_size);
+
+/**
+ * Frees all memory owned by `list` and resets it to an empty state.
+ * Safe to call on NULL or an already-freed list.
+ */
+void bedrock_free_rfkill(bedrock_rfkill_list_t *list);
+
+/**
+ * Blocks (`block != 0`) or unblocks (`block == 0`) a radio kill-switch target.
+ *
+ * `target` may be a numeric device index (e.g. "3"), "all", or a radio type
+ * such as "wlan", "wifi", "bluetooth", "wwan", "uwb", "gps", "fm", or "nfc".
+ *
+ * Returns BEDROCK_OK on success, BEDROCK_ERR_INVALID_ARG for invalid targets,
+ * BEDROCK_ERR_NOT_FOUND if no matching device exists, BEDROCK_ERR_PERMISSION
+ * if lacking privileges, or BEDROCK_ERR_UNSUPPORTED on non-rfkill OSes.
+ */
+bedrock_status_t bedrock_set_rfkill(const char *target,
+                                    int block,
+                                    char *errbuf,
+                                    size_t errbuf_size);
 
 #ifdef __cplusplus
 }

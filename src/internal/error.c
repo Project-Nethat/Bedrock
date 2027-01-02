@@ -34,6 +34,8 @@ const char *bedrock_strerror(bedrock_status_t status) {
             return "permission denied";
         case BEDROCK_ERR_FILTER:
             return "invalid filter expression";
+        case BEDROCK_ERR_UNSUPPORTED:
+            return "unsupported on this platform";
         default:
             return "unknown error";
     }

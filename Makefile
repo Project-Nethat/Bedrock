@@ -24,6 +24,8 @@ SRCS := src/internal/error.c \
         src/interfaces/format_addr.c \
         src/interfaces/list.c \
         src/interfaces/free.c \
+        src/rfkill/list.c \
+        src/rfkill/set.c \
         src/session/config.c \
         src/session/open_live.c \
         src/session/open_file.c \

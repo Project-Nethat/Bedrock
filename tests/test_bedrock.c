@@ -210,10 +210,27 @@ static void test_offline_capture_filter_and_roundtrip(void) {
     printf("[PASS] test_offline_capture_filter_and_roundtrip\n");
 }
 
+static void test_rfkill(void) {
+    char errbuf[BEDROCK_ERRBUF_SIZE];
+    bedrock_rfkill_list_t list;
+
+    assert(bedrock_list_rfkill(NULL, errbuf, sizeof(errbuf)) == BEDROCK_ERR_INVALID_ARG);
+    bedrock_status_t st = bedrock_list_rfkill(&list, errbuf, sizeof(errbuf));
+    assert(st == BEDROCK_OK || st == BEDROCK_ERR_UNSUPPORTED);
+    bedrock_free_rfkill(&list);
+    bedrock_free_rfkill(NULL);
+
+    assert(bedrock_set_rfkill(NULL, 0, errbuf, sizeof(errbuf)) == BEDROCK_ERR_INVALID_ARG);
+    assert(bedrock_set_rfkill("", 0, errbuf, sizeof(errbuf)) == BEDROCK_ERR_INVALID_ARG);
+    assert(bedrock_set_rfkill("invalid_target_xyz", 0, errbuf, sizeof(errbuf)) == BEDROCK_ERR_INVALID_ARG);
+    printf("[PASS] test_rfkill\n");
+}
+
 int main(void) {
     test_interfaces();
     test_invalid_args();
     test_offline_capture_filter_and_roundtrip();
+    test_rfkill();
     printf("All Bedrock tests passed!\n");
     return 0;
 }
