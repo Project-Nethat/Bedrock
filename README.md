@@ -67,7 +67,7 @@ gcc -std=c11 -Iinclude app.c build/libbedrock.a -lpcap -o app
 
 ## Modular Design
 
-Bedrock is **strictly capture-only** and has zero dependency on any packet decoder (such as [Bedcode](https://github.com/psycatwrist/Bedcode)). To capture *and* decode packets in an application, link both libraries and connect them in a tiny third bridge module.
+Bedrock is **strictly capture-only** and has zero dependency on any packet decoder (such as [Trail](https://github.com/readwire/Trail)). To capture *and* decode packets in an application, link both libraries and connect them in a tiny third bridge module.
 
 ## Documentation
 

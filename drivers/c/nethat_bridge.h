@@ -14,7 +14,7 @@ extern "C" {
 
 /**
  * Decodes a Bedrock packet using both the compiled C decoder (bedcode.h)
- * and the declarative .bedins engine (bedins.h).
+ * and the declarative .trs engine (bedins.h).
  */
 int nethat_bridge_decode(const bedins_engine_t *engine,
                          const char *datalink_name,
@@ -23,8 +23,8 @@ int nethat_bridge_decode(const bedins_engine_t *engine,
                          bedins_parsed_t *out_bedins);
 
 /**
- * Synthesizes a raw packet from a .bedins `bedcode_id` + key/value fields
- * (via Bedcode) and immediately transmits it on an open live Bedrock session.
+ * Synthesizes a raw packet from a .trs `bedcode_id` + key/value fields
+ * (via Trail) and immediately transmits it on an open live Bedrock session.
  */
 bedrock_status_t nethat_bridge_build_and_send(const bedins_engine_t *engine,
                                               bedrock_session_t *session,
